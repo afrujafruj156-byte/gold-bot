@@ -1,0 +1,44 @@
+name: Gold Sniper
+
+on:
+  schedule:
+    - cron: "*/5 * * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sniper
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Check for signal
+        env:
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python gold_sniper_bot.py --once --state-file last_signal.txt --max-age-min 15
+
+      - name: Save last signal
+        run: |
+          if [ -n "$(git status --porcelain last_signal.txt)" ]; then
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add last_signal.txt
+            git commit -m "update last signal"
+            git push
+          fi
