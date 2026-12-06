@@ -2,12 +2,13 @@ name: Gold Sniper
 
 on:
   schedule:
-    - cron: "*/5 * * * 1-5"
-  workflow_dispatch:
+    - cron: "7,37 * * * 1-5"   # সোম-শুক্র, প্রতি আধা ঘণ্টায় একটা রান চালু হয় (UTC)
+  workflow_dispatch:           # হাতে চালানোর বোতাম
 
 permissions:
   contents: write
 
+# একসাথে একটাই রান চলবে, পরেরটা সারিতে অপেক্ষা করবে
 concurrency:
   group: sniper
   cancel-in-progress: false
@@ -15,7 +16,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
 
@@ -26,14 +27,26 @@ jobs:
 
       - run: pip install -r requirements.txt
 
-      - name: Check for signal
+      - name: Check for signal every 5 minutes (about 55 minutes)
         env:
           TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python gold_sniper_bot.py --once --state-file last_signal.txt --max-age-min 15
+        run: |
+          end=$((SECONDS + 3300))
+          ok=0
+          while true; do
+            if python gold_sniper_bot.py --once --state-file last_signal.txt --max-age-min 15; then
+              ok=$((ok+1))
+            fi
+            wait=$((300 - $(date +%s) % 300 + 10))
+            if [ $((SECONDS + wait)) -ge $end ]; then break; fi
+            sleep $wait
+          done
+          [ "$ok" -gt 0 ]
 
       - name: Save last signal
+        if: always()
         run: |
           if [ -n "$(git status --porcelain last_signal.txt)" ]; then
             git config user.name "github-actions"
